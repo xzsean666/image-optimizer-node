@@ -22,14 +22,17 @@
 
 ## 快速开始
 
-### 1. 安装（或直接免安装运行）
+### 1. 安装（支持 npm 与 GitHub 直接安装）
 
 ```bash
-# 从 GitHub 安装（遵循内部 git+commit hash 规范）
-pnpm add -D git+https://github.com/xzsean666/image-optimizer-node.git
+# 从 npm 安装（推荐）
+pnpm add -D image-optimizer-node
+# 或全局安装 / 免安装运行
+npm install -g image-optimizer-node
+pnpm dlx image-optimizer-node init
 
-# 或全局安装
-npm install -g git+https://github.com/xzsean666/image-optimizer-node.git
+# 或从 GitHub 安装（遵循内部 git+commit hash 规范）
+pnpm add -D git+https://github.com/xzsean666/image-optimizer-node.git
 ```
 
 ### 2. 初始化配置
@@ -202,3 +205,21 @@ console.log(`Saved ${report.summary.savedBytes} bytes`);
 | `IMGOPT_CACHE_DIR` | 自定义 CLI 二进制缓存目录 |
 | `IMGOPT_DOWNLOAD_BASE_URL` | 自定义 Releases 下载镜像/代理地址 |
 | `GITHUB_TOKEN` / `GH_TOKEN` | 提高 GitHub Releases API 查询限额 |
+
+---
+
+## 发布 npm 包与 GitHub Release
+
+仓库内置 [`.github/workflows/release.yml`](.github/workflows/release.yml)，通过 Repository Secret `NPM_TOKEN` 自动完成校验、测试、npm 发布与 GitHub Release 创建：
+
+- **手动触发**：在 GitHub 仓库进入 **Actions -> Release & Publish npm -> Run workflow**，选择 `version`（`current` / `patch` / `minor` / `major` 或指定版本号）与 `dry_run`。
+- **CLI 触发**：
+  ```bash
+  # 先演练验证（不真正发布）
+  gh workflow run release.yml -f version=current -f dry_run=true
+
+  # 正式发布当前版本
+  gh workflow run release.yml -f version=current -f dry_run=false
+  ```
+- **Tag 触发**：推送与 `package.json` 版本一致的 `v*` 标签（如 `git tag v0.1.0 && git push origin v0.1.0`）同样自动触发发布。
+

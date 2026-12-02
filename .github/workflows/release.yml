@@ -1,0 +1,146 @@
+name: Release & Publish npm
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish: 'current', bump ('patch' | 'minor' | 'major'), or explicit semver (e.g. '0.1.1')"
+        required: true
+        default: "current"
+      dist_tag:
+        description: "npm dist-tag (e.g. 'latest', 'beta', 'next')"
+        required: true
+        default: "latest"
+      dry_run:
+        description: "Run tests, build, and npm publish --dry-run without publishing or creating a release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Verify, Publish npm & GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js (with npm registry auth)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Determine release version
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          CURRENT_VER=$(node -p "require('./package.json').version")
+
+          if [ "${EVENT_NAME}" = "push" ]; then
+            TAG_VER="${REF_NAME#v}"
+            if [ "${TAG_VER}" != "${CURRENT_VER}" ]; then
+              echo "Error: Git tag '${REF_NAME}' does not match package.json version '${CURRENT_VER}'." >&2
+              exit 1
+            fi
+            TARGET_VER="${CURRENT_VER}"
+            BUMPED="false"
+          else
+            if [ -z "${INPUT_VERSION}" ] || [ "${INPUT_VERSION}" = "current" ]; then
+              TARGET_VER="${CURRENT_VER}"
+              BUMPED="false"
+            else
+              npm version "${INPUT_VERSION}" --no-git-tag-version
+              TARGET_VER=$(node -p "require('./package.json').version")
+              BUMPED="true"
+            fi
+          fi
+
+          echo "version=${TARGET_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${TARGET_VER}" >> "$GITHUB_OUTPUT"
+          echo "bumped=${BUMPED}" >> "$GITHUB_OUTPUT"
+
+      - name: Typecheck, lint, build, and run tests
+        run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm build
+          pnpm test
+
+      - name: Commit version bump and push tag (workflow_dispatch only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run != true }}
+        shell: bash
+        env:
+          TARGET_TAG: ${{ steps.meta.outputs.tag }}
+          TARGET_VER: ${{ steps.meta.outputs.version }}
+          BUMPED: ${{ steps.meta.outputs.bumped }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ "${BUMPED}" = "true" ] || ! git diff --quiet; then
+            git add package.json dist/
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(release): ${TARGET_TAG}"
+              git push origin HEAD:main
+            fi
+          fi
+
+          if ! git rev-parse "${TARGET_TAG}" >/dev/null 2>&1; then
+            git tag "${TARGET_TAG}"
+            git push origin "${TARGET_TAG}"
+          fi
+
+      - name: Verify npm authentication
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "Error: secrets.NPM_TOKEN is not configured in repository settings." >&2
+            exit 1
+          fi
+          npm whoami
+
+      - name: Pack and publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DIST_TAG: ${{ inputs.dist_tag || 'latest' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          npm pack
+          if [ "${DRY_RUN}" = "true" ]; then
+            npm publish --access public --tag "${DIST_TAG}" --dry-run
+          else
+            npm publish --access public --tag "${DIST_TAG}"
+          fi
+
+      - name: Create GitHub Release
+        if: ${{ inputs.dry_run != true }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          files: image-optimizer-node-*.tgz
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
