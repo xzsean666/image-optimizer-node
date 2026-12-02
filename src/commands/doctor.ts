@@ -115,7 +115,7 @@ export async function doctorProject(
         checks.push({
           name: 'backups',
           status: 'warn',
-          message: `${backups.length} backup(s) in ${config.backup.dir}; ${orphanCount} orphan(s) can be cleaned via "imgopt-node clean"`,
+          message: `${backups.length} backup(s) in ${config.backup.dir}; ${orphanCount} orphan(s) can be cleaned via "imgopt clean"`,
         });
       } else {
         checks.push({

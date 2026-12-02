@@ -53,7 +53,7 @@ async function tryLoadCliConfig(configPath?: string) {
 const program = new Command();
 
 program
-  .name('imgopt-node')
+  .name('imgopt')
   .description(
     'Node.js asset optimizer powered by imgopt with auto-init config, idempotent incremental manifest, original backup/restore, and GitHub Action CLI management',
   )
@@ -113,7 +113,7 @@ program
       return;
     }
 
-    console.log(pc.green('✔ Initialized imgopt-node configuration'));
+    console.log(pc.green('✔ Initialized imgopt configuration'));
     console.log(`  Config:   ${result.configPath}`);
     console.log(`  Stacks:   ${result.stacks.join(', ')}`);
     console.log(
@@ -137,7 +137,7 @@ program
       console.log('  Updated:  .gitignore');
     }
     console.log(
-      pc.cyan('\nNext step: run `imgopt-node optimize` to optimize your images.'),
+      pc.cyan('\nNext step: run `imgopt optimize` to optimize your images.'),
     );
   });
 

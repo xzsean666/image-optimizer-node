@@ -260,7 +260,7 @@ async function findConfigPath(projectRoot, explicitPath) {
     }
   }
   throw new Error(
-    `No configuration file found in ${projectRoot} (expected ${DEFAULT_CONFIG_FILENAME}). Run "imgopt-node init" first.`
+    `No configuration file found in ${projectRoot} (expected ${DEFAULT_CONFIG_FILENAME}). Run "imgopt init" first.`
   );
 }
 function validateOptimizationFields(opt, label) {
@@ -965,12 +965,35 @@ ${stderr}`.trim();
   const match = text.match(/(\d+\.\d+\.\d+(?:[-+][\w.]+)?)/);
   return match ? `v${match[1]}` : text || "unknown";
 }
+async function isScriptWrapper(filePath) {
+  if (filePath.includes(`${path5.sep}node_modules${path5.sep}.bin${path5.sep}`)) {
+    return true;
+  }
+  try {
+    const handle = await fs3.open(filePath, "r");
+    try {
+      const buf = Buffer.alloc(64);
+      const { bytesRead } = await handle.read(buf, 0, 64, 0);
+      if (bytesRead >= 2 && buf[0] === 35 && buf[1] === 33) {
+        const header = buf.subarray(0, bytesRead).toString("utf8");
+        if (header.includes("node")) {
+          return true;
+        }
+      }
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 async function findBinaryOnPath(binaryName) {
   const pathEnv = process.env.PATH ?? "";
   const dirs = pathEnv.split(path5.delimiter).filter(Boolean);
   for (const dir of dirs) {
     const candidate = path5.join(dir, binaryName);
-    if (await isFile(candidate)) {
+    if (await isFile(candidate) && !await isScriptWrapper(candidate)) {
       return candidate;
     }
   }
@@ -1255,7 +1278,7 @@ async function ensureCli(options = {}) {
     return { binPath: pathBin, tag: version, version, source: "path", cacheDir };
   }
   throw new Error(
-    `Unable to locate ${assetSpec.binaryName}. Run "imgopt-node cli update" or enable cli.autoDownload.`
+    `Unable to locate ${assetSpec.binaryName}. Run "imgopt cli update" or enable cli.autoDownload.`
   );
 }
 async function getCliStatus(cliConfig, checkRemote = true) {
@@ -2694,7 +2717,7 @@ async function doctorProject(options = {}) {
         checks.push({
           name: "backups",
           status: "warn",
-          message: `${backups.length} backup(s) in ${config.backup.dir}; ${orphanCount} orphan(s) can be cleaned via "imgopt-node clean"`
+          message: `${backups.length} backup(s) in ${config.backup.dir}; ${orphanCount} orphan(s) can be cleaned via "imgopt clean"`
         });
       } else {
         checks.push({

@@ -1,6 +1,8 @@
-# image-optimizer-node (`imgopt-node`)
+# image-optimizer-node (`imgopt`)
 
-一个基于高性能 Rust 引擎 [`imgopt` (`Image-Optimizer-Cli`)](https://github.com/xzsean666/Image-Optimizer-Cli) 的通用 Node.js 图像优化 CLI、TypeScript SDK 与 GitHub Action 工具，面向前端项目、文档站点、移动端与静态资源仓库。
+一个基于高性能 Rust 引擎 [`Image-Optimizer-Cli`](https://github.com/xzsean666/Image-Optimizer-Cli) 的通用 Node.js 图像优化 CLI、TypeScript SDK 与 GitHub Action 工具，面向前端项目、文档站点、移动端与静态资源仓库。
+
+> CLI 主命令为 **`imgopt`**（同时保留 `imgopt-node` 与 `image-optimizer-node` 作为兼容别名）。
 
 ## 核心特性
 
@@ -8,10 +10,11 @@
 - **绝不重复处理（双哈希增量状态机）**：在 `.imgopt/manifest.json` 中同时记录**原图 SHA-256（`originalSha256`）**、**优化后 SHA-256（`optimizedSha256`）**与**参数签名（`configHash`）**。再次运行时命中缓存 0 开销跳过，绝不对已优化图片二次有损压缩。
 - **默认保留原图备份（`.imgopt/originals`）**：默认开启 `backup.enabled: true`，将原图按相对路径镜像备份到 `.imgopt/originals/`（可在 JSON 中关闭或改路径）：
   - 当你调优配置参数（例如调高画质或增加缩放限制）时，直接从**无损原图备份**重压，避免画质代际劣化；
-  - 支持 `imgopt-node restore` 一键还原单张或全部原图。
-- **可控的 CLI 二进制自动下载与 Action 集成**：
-  - 无需在项目或 CI 安装 Rust/Cargo，自动按系统平台（Linux/macOS/Windows, x64/arm64）从 `xzsean666/Image-Optimizer-Cli` Releases 拉取预编译 `imgopt` 并校验 `.sha256`；
-  - 提供 `imgopt-node cli status / update / path` 与仓库级 Composite GitHub Action（[`action.yml`](action.yml)），可在 GitHub Actions 中精确控制下载 `latest` 或指定版本 CLI。
+  - 支持 `imgopt restore` 一键还原单张或全部原图。
+- **可控的底层二进制自动下载与持久化缓存**：
+  - 无需在项目或 CI 安装 Rust/Cargo，首次运行时按系统平台（Linux/macOS/Windows, x64/arm64）从 `xzsean666/Image-Optimizer-Cli` Releases 拉取预编译引擎并校验 `.sha256`；
+  - 二进制持久化缓存于 `~/.cache/imgopt-node/bin`（Windows 为 `%LOCALAPPDATA%\imgopt-node\Cache\bin`），跨项目复用、不会每次重下；
+  - 提供 `imgopt cli status / update / path` 与仓库级 Composite GitHub Action（[`action.yml`](action.yml)），可在 GitHub Actions 中精确控制下载 `latest` 或指定版本。
 - **面向工程工作流的实用能力**：
   - `check` 模式（CI 门禁：不修改文件，存在未优化图片或体积超预算即失败）；
   - `--staged`（只处理 Git 暂存区图片并自动 re-stage，完美配合 `husky` / `lint-staged`）；
@@ -31,7 +34,7 @@ pnpm add -D image-optimizer-node
 npm install -g image-optimizer-node
 pnpm dlx image-optimizer-node init
 
-# 或从 GitHub 安装（遵循内部 git+commit hash 规范）
+# 或从 GitHub 安装
 pnpm add -D git+https://github.com/xzsean666/image-optimizer-node.git
 ```
 
@@ -39,54 +42,54 @@ pnpm add -D git+https://github.com/xzsean666/image-optimizer-node.git
 
 ```bash
 # 自动探测项目目录并生成 imgopt.config.json
-imgopt-node init
+imgopt init
 
 # 同时生成 GitHub Actions 工作流并将备份目录加入 .gitignore
-imgopt-node init --ci --gitignore
+imgopt init --ci --gitignore
 
 # 指定目录 / Web 大图模板（默认开启 maxWidth: 2560 等比缩减）
-imgopt-node init --dir src/assets public --template web
+imgopt init --dir src/assets public --template web
 ```
 
 ### 3. 执行增量优化
 
 ```bash
 # 预览将优化哪些图片（不落盘修改）
-imgopt-node optimize --dry-run
+imgopt optimize --dry-run
 
-# 执行优化（首次运行会自动下载最新版 imgopt CLI 并校验 SHA-256）
-imgopt-node optimize
+# 执行优化（首次运行会自动下载并缓存最新版底层 imgopt 引擎并校验 SHA-256）
+imgopt optimize
 
 # 仅优化 Git 暂存区图片（用于 pre-commit hook）
-imgopt-node optimize --staged
+imgopt optimize --staged
 ```
 
 ### 4. 其他常用命令
 
 ```bash
 # CI 门禁检查（不改文件，有未优化图片或超出 budgets 则返回非 0 退出码）
-imgopt-node check
+imgopt check
 
 # 还原某张或全部原图
-imgopt-node restore src/assets/hero.png
-imgopt-node restore --all
+imgopt restore src/assets/hero.png
+imgopt restore --all
 
-# 清理项目已删除图片对应的孤儿备份与无效 manifest 记录（--cache 顺带清理旧 CLI 缓存）
-imgopt-node clean --cache
+# 清理项目已删除图片对应的孤儿备份与无效 manifest 记录（--cache 顺带清理旧版本 CLI 缓存）
+imgopt clean --cache
 
-# 查看与更新底层 imgopt CLI 二进制
-imgopt-node cli status
-imgopt-node cli update --cli-version latest --force
+# 查看与更新底层引擎二进制
+imgopt cli status
+imgopt cli update --cli-version latest --force
 
 # 项目与环境健康诊断
-imgopt-node doctor
+imgopt doctor
 ```
 
 ---
 
 ## `imgopt.config.json` 配置说明
 
-`imgopt-node init` 默认生成的结构如下：
+`imgopt init` 默认生成的结构如下：
 
 ```json
 {
@@ -166,7 +169,7 @@ imgopt-node doctor
 
 ## GitHub Actions 集成（可控下载最新 CLI）
 
-在任意项目的 `.github/workflows/optimize-images.yml` 中直接引用本仓库 Composite Action（或运行 `imgopt-node init --ci` 自动生成）：
+在任意项目的 `.github/workflows/optimize-images.yml` 中直接引用本仓库 Composite Action（或运行 `imgopt init --ci` 自动生成）：
 
 ```yaml
 - uses: xzsean666/image-optimizer-node@main

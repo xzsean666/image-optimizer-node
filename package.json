@@ -1,6 +1,6 @@
 {
   "name": "image-optimizer-node",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Production-grade Node.js CLI, SDK, and GitHub Action wrapper around imgopt (Image-Optimizer-Cli) with auto-init config, idempotent dual-hash deduplication, and original image backup/restore.",
   "license": "MIT",
   "type": "module",
@@ -16,6 +16,7 @@
   },
   "packageManager": "pnpm@12.15.0",
   "bin": {
+    "imgopt": "./dist/cli.js",
     "imgopt-node": "./dist/cli.js",
     "image-optimizer-node": "./dist/cli.js"
   },

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as tar from 'tar';
 import { afterEach, describe, expect, it } from 'vitest';
-import { downloadCliRelease } from '../../src/cli-manager/downloader.js';
+import { downloadCliRelease, ensureCli } from '../../src/cli-manager/downloader.js';
 import { resolveReleaseAsset } from '../../src/cli-manager/platform.js';
 import { proxyFetch } from '../../src/utils/http.js';
 
@@ -201,6 +201,39 @@ describe('CLI release downloader and SHA-256 verification', () => {
       else delete process.env.NO_PROXY;
       if (prevLowerNoProxy !== undefined) process.env.no_proxy = prevLowerNoProxy;
       else delete process.env.no_proxy;
+    }
+  });
+
+  it('skips Node.js wrapper scripts on PATH when autoDownload is false', async () => {
+    if (process.platform === 'win32') {
+      return;
+    }
+    const work = await makeTempDir();
+    const binDir = path.join(work, 'bin');
+    const cacheDir = path.join(work, 'empty-cache');
+    await fs.mkdir(binDir, { recursive: true });
+
+    const wrapperPath = path.join(binDir, 'imgopt');
+    await fs.writeFile(
+      wrapperPath,
+      '#!/usr/bin/env node\nconsole.log("self-wrapper");\n',
+      { mode: 0o755 },
+    );
+
+    const prevPath = process.env.PATH;
+    const prevBin = process.env.IMGOPT_BIN;
+    try {
+      delete process.env.IMGOPT_BIN;
+      process.env.PATH = binDir;
+
+      await expect(
+        ensureCli({
+          cliConfig: { autoDownload: false, cacheDir },
+        }),
+      ).rejects.toThrow(/Unable to locate imgopt/);
+    } finally {
+      if (prevPath !== undefined) process.env.PATH = prevPath;
+      if (prevBin !== undefined) process.env.IMGOPT_BIN = prevBin;
     }
   });
 });

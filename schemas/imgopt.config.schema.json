@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/xzsean666/image-optimizer-node/main/schemas/imgopt.config.schema.json",
   "title": "image-optimizer-node Configuration",
-  "description": "Configuration file for imgopt-node (image-optimizer-node).",
+  "description": "Configuration file for imgopt (image-optimizer-node).",
   "type": "object",
   "required": ["targets"],
   "additionalProperties": false,

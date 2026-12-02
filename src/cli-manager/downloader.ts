@@ -54,12 +54,36 @@ export async function probeBinaryVersion(binPath: string): Promise<string> {
   return match ? `v${match[1]}` : text || 'unknown';
 }
 
+async function isScriptWrapper(filePath: string): Promise<boolean> {
+  if (filePath.includes(`${path.sep}node_modules${path.sep}.bin${path.sep}`)) {
+    return true;
+  }
+  try {
+    const handle = await fs.open(filePath, 'r');
+    try {
+      const buf = Buffer.alloc(64);
+      const { bytesRead } = await handle.read(buf, 0, 64, 0);
+      if (bytesRead >= 2 && buf[0] === 0x23 && buf[1] === 0x21) {
+        const header = buf.subarray(0, bytesRead).toString('utf8');
+        if (header.includes('node')) {
+          return true;
+        }
+      }
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 async function findBinaryOnPath(binaryName: string): Promise<string | null> {
   const pathEnv = process.env.PATH ?? '';
   const dirs = pathEnv.split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     const candidate = path.join(dir, binaryName);
-    if (await isFile(candidate)) {
+    if ((await isFile(candidate)) && !(await isScriptWrapper(candidate))) {
       return candidate;
     }
   }
@@ -414,7 +438,7 @@ export async function ensureCli(
   }
 
   throw new Error(
-    `Unable to locate ${assetSpec.binaryName}. Run "imgopt-node cli update" or enable cli.autoDownload.`,
+    `Unable to locate ${assetSpec.binaryName}. Run "imgopt cli update" or enable cli.autoDownload.`,
   );
 }
 

@@ -73,7 +73,7 @@ export async function findConfigPath(
   }
 
   throw new Error(
-    `No configuration file found in ${projectRoot} (expected ${DEFAULT_CONFIG_FILENAME}). Run "imgopt-node init" first.`,
+    `No configuration file found in ${projectRoot} (expected ${DEFAULT_CONFIG_FILENAME}). Run "imgopt init" first.`,
   );
 }
 

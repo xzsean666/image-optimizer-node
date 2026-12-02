@@ -58,16 +58,16 @@ if (!check.ok) {
 
 ### CLI 常用命令
 ```bash
-imgopt-node init --ci --gitignore
-imgopt-node optimize
-imgopt-node optimize --staged
-imgopt-node check
-imgopt-node restore --all
-imgopt-node cli update --cli-version latest --force
+imgopt init --ci --gitignore
+imgopt optimize
+imgopt optimize --staged
+imgopt check
+imgopt restore --all
+imgopt cli update --cli-version latest --force
 ```
 
 ## 4. 常见陷阱与最佳实践 (Pitfalls & Best Practices)
-1. **避免与 Rust 原生 `imgopt` 混淆**：本包的 CLI 命令是 `imgopt-node`，底层下载并调度 `imgopt` 执行编解码，不要在代码里绕过 `manifest.json` 直接对同一原目录反复覆盖运行 `imgopt optimize`。
+1. **命令入口与底层引擎**：本包的 CLI 主命令是 `imgopt`（保留 `imgopt-node` 与 `image-optimizer-node` 作为别名），底层自动下载并缓存原生 Rust 二进制至 `~/.cache/imgopt-node/bin`（`autoDownload: false` 时会自动跳过 `node_modules/.bin` 与 Node 脚本包装器以避免自调用）。不要手动绕过 `.imgopt/manifest.json` 直接对同一原目录反复覆盖运行原生二进制。
 2. **保留扩展名安全**：对已有代码引用的项目，`optimization.format` 保持默认 `'preserve'`；只有明确接受后缀变为 `.webp`/`.avif` 且已同步处理代码引用时，才在全局或 `rules` 中设置 `'webp'` / `'auto'`。
 3. **关闭备份时的参数修改**：当 `backup.enabled: false` 且修改了压缩参数，默认会跳过已优化图片防止二次有损画质下降；除非确认可接受重编码，才显式传 `reprocessOnConfigChange: true`。
 4. **GitHub Action 控制 CLI 版本**：使用 `uses: xzsean666/image-optimizer-node@main` 时，默认 `cli-version: 'latest'` 会先解析真实最新 release tag 再命中/刷新 `actions/cache`，确保新发布的 `imgopt` 自动生效；如需强制重新下载可设 `force-download-cli: true`。
