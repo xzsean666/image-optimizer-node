@@ -7,6 +7,7 @@ import * as tar from 'tar';
 import { afterEach, describe, expect, it } from 'vitest';
 import { downloadCliRelease } from '../../src/cli-manager/downloader.js';
 import { resolveReleaseAsset } from '../../src/cli-manager/platform.js';
+import { proxyFetch } from '../../src/utils/http.js';
 
 const tempDirs: string[] = [];
 const servers: http.Server[] = [];
@@ -109,5 +110,97 @@ describe('CLI release downloader and SHA-256 verification', () => {
     });
     expect(cached.source).toBe('cache');
     expect(cached.binPath).toBe(downloaded.binPath);
+  });
+
+  it('routes non-loopback HTTP requests through HTTP_PROXY when configured', async () => {
+    let proxiedUrl: string | undefined;
+    const proxyServer = http.createServer((req, res) => {
+      proxiedUrl = req.url;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ viaProxy: true }));
+    });
+    servers.push(proxyServer);
+
+    await new Promise<void>((resolve) =>
+      proxyServer.listen(0, '127.0.0.1', resolve),
+    );
+    const addr = proxyServer.address();
+    if (!addr || typeof addr === 'string') {
+      throw new Error('Unexpected proxy server address');
+    }
+
+    const prevHttpProxy = process.env.HTTP_PROXY;
+    const prevLowerHttpProxy = process.env.http_proxy;
+    const prevNoProxy = process.env.NO_PROXY;
+    const prevLowerNoProxy = process.env.no_proxy;
+
+    try {
+      process.env.HTTP_PROXY = `http://127.0.0.1:${addr.port}`;
+      delete process.env.http_proxy;
+      delete process.env.NO_PROXY;
+      delete process.env.no_proxy;
+
+      const res = await proxyFetch('http://example.invalid/release.json');
+      expect(res.ok).toBe(true);
+      expect(await res.json()).toEqual({ viaProxy: true });
+      expect(proxiedUrl).toBe('http://example.invalid/release.json');
+    } finally {
+      if (prevHttpProxy !== undefined) process.env.HTTP_PROXY = prevHttpProxy;
+      else delete process.env.HTTP_PROXY;
+      if (prevLowerHttpProxy !== undefined)
+        process.env.http_proxy = prevLowerHttpProxy;
+      else delete process.env.http_proxy;
+      if (prevNoProxy !== undefined) process.env.NO_PROXY = prevNoProxy;
+      else delete process.env.NO_PROXY;
+      if (prevLowerNoProxy !== undefined) process.env.no_proxy = prevLowerNoProxy;
+      else delete process.env.no_proxy;
+    }
+  });
+
+  it('sends CONNECT tunnel request through HTTPS_PROXY for https targets', async () => {
+    let connectAuthority: string | undefined;
+    const proxyServer = http.createServer();
+    proxyServer.on('connect', (req, clientSocket) => {
+      connectAuthority = req.url;
+      clientSocket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      clientSocket.destroy();
+    });
+    servers.push(proxyServer);
+
+    await new Promise<void>((resolve) =>
+      proxyServer.listen(0, '127.0.0.1', resolve),
+    );
+    const addr = proxyServer.address();
+    if (!addr || typeof addr === 'string') {
+      throw new Error('Unexpected proxy server address');
+    }
+
+    const prevHttpsProxy = process.env.HTTPS_PROXY;
+    const prevLowerHttpsProxy = process.env.https_proxy;
+    const prevNoProxy = process.env.NO_PROXY;
+    const prevLowerNoProxy = process.env.no_proxy;
+
+    try {
+      process.env.HTTPS_PROXY = `http://127.0.0.1:${addr.port}`;
+      delete process.env.https_proxy;
+      delete process.env.NO_PROXY;
+      delete process.env.no_proxy;
+
+      await expect(
+        proxyFetch('https://example.invalid:8443/asset.tar.gz'),
+      ).rejects.toThrow(/Proxy CONNECT failed with HTTP 502/);
+      expect(connectAuthority).toBe('example.invalid:8443');
+    } finally {
+      if (prevHttpsProxy !== undefined)
+        process.env.HTTPS_PROXY = prevHttpsProxy;
+      else delete process.env.HTTPS_PROXY;
+      if (prevLowerHttpsProxy !== undefined)
+        process.env.https_proxy = prevLowerHttpsProxy;
+      else delete process.env.https_proxy;
+      if (prevNoProxy !== undefined) process.env.NO_PROXY = prevNoProxy;
+      else delete process.env.NO_PROXY;
+      if (prevLowerNoProxy !== undefined) process.env.no_proxy = prevLowerNoProxy;
+      else delete process.env.no_proxy;
+    }
   });
 });

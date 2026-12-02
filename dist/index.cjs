@@ -912,7 +912,7 @@ function singleRequest(targetUrl, method, headers) {
       );
     });
     connectReq.on("error", reject);
-    connectReq.on("connect", (connectRes, socket) => {
+    connectReq.on("connect", (connectRes, socket, head) => {
       if (connectRes.statusCode !== 200) {
         socket.destroy();
         reject(
@@ -922,7 +922,11 @@ function singleRequest(targetUrl, method, headers) {
         );
         return;
       }
-      const tlsSocket = import_node_tls.default.connect({
+      if (head && head.length > 0) {
+        socket.unshift(head);
+      }
+      const agent = new import_node_https.default.Agent({ keepAlive: false });
+      agent.createConnection = () => import_node_tls.default.connect({
         socket,
         servername: targetUrl.hostname
       });
@@ -933,8 +937,7 @@ function singleRequest(targetUrl, method, headers) {
           path: `${targetUrl.pathname}${targetUrl.search}`,
           method,
           headers,
-          agent: false,
-          createConnection: () => tlsSocket
+          agent
         },
         handleIncoming
       );

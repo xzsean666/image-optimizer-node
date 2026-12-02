@@ -381,7 +381,7 @@ function singleRequest(targetUrl, method, headers) {
       );
     });
     connectReq.on("error", reject);
-    connectReq.on("connect", (connectRes, socket) => {
+    connectReq.on("connect", (connectRes, socket, head) => {
       if (connectRes.statusCode !== 200) {
         socket.destroy();
         reject(
@@ -391,7 +391,11 @@ function singleRequest(targetUrl, method, headers) {
         );
         return;
       }
-      const tlsSocket = tls.connect({
+      if (head && head.length > 0) {
+        socket.unshift(head);
+      }
+      const agent = new https.Agent({ keepAlive: false });
+      agent.createConnection = () => tls.connect({
         socket,
         servername: targetUrl.hostname
       });
@@ -402,8 +406,7 @@ function singleRequest(targetUrl, method, headers) {
           path: `${targetUrl.pathname}${targetUrl.search}`,
           method,
           headers,
-          agent: false,
-          createConnection: () => tlsSocket
+          agent
         },
         handleIncoming
       );
