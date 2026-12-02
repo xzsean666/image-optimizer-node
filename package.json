@@ -72,8 +72,7 @@
     "commander": "^13.1.0",
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.2",
-    "tar": "^7.4.3",
-    "undici": "^8.14.0"
+    "tar": "^7.4.3"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.8",

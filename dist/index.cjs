@@ -767,44 +767,210 @@ var import_adm_zip = __toESM(require("adm-zip"), 1);
 var tar = __toESM(require("tar"), 1);
 
 // src/utils/http.ts
-var import_undici = require("undici");
-var cachedAgent = null;
-function hasProxyEnv() {
-  return Boolean(
-    process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy || process.env.ALL_PROXY || process.env.all_proxy
-  );
-}
-function isLoopbackUrl(rawUrl) {
-  try {
-    const parsed = new URL(rawUrl);
-    return parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1" || parsed.hostname === "[::1]";
-  } catch {
-    return false;
-  }
-}
+var import_node_http = __toESM(require("http"), 1);
+var import_node_https = __toESM(require("https"), 1);
+var import_node_tls = __toESM(require("tls"), 1);
 function isHttpProxyUrl(val) {
   if (!val) return void 0;
-  return /^https?:\/\//i.test(val) ? val : void 0;
+  return /^https?:\/\//i.test(val.trim()) ? val.trim() : void 0;
 }
-function getProxyAgent() {
-  if (!cachedAgent) {
-    const allProxy = isHttpProxyUrl(process.env.ALL_PROXY || process.env.all_proxy);
-    cachedAgent = new import_undici.EnvHttpProxyAgent({
-      httpProxy: isHttpProxyUrl(process.env.HTTP_PROXY || process.env.http_proxy) || allProxy,
-      httpsProxy: isHttpProxyUrl(process.env.HTTPS_PROXY || process.env.https_proxy) || allProxy,
-      noProxy: process.env.NO_PROXY || process.env.no_proxy || "localhost,127.0.0.1,::1"
-    });
+function isBypassedByNoProxy(hostname) {
+  const lower = hostname.toLowerCase();
+  if (lower === "127.0.0.1" || lower === "localhost" || lower === "::1" || lower === "[::1]") {
+    return true;
   }
-  return cachedAgent;
+  const noProxyRaw = process.env.NO_PROXY || process.env.no_proxy;
+  if (!noProxyRaw) return false;
+  const entries = noProxyRaw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  for (const entry of entries) {
+    if (entry === "*") return true;
+    const clean = entry.replace(/^\./, "");
+    if (lower === clean || lower.endsWith(`.${clean}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+function resolveProxyUrl(targetUrl) {
+  if (isBypassedByNoProxy(targetUrl.hostname)) {
+    return null;
+  }
+  const allProxy = isHttpProxyUrl(process.env.ALL_PROXY || process.env.all_proxy);
+  const raw = targetUrl.protocol === "https:" ? isHttpProxyUrl(process.env.HTTPS_PROXY || process.env.https_proxy) || allProxy : isHttpProxyUrl(process.env.HTTP_PROXY || process.env.http_proxy) || allProxy;
+  if (!raw) return null;
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+function buildProxyAuthHeader(proxyUrl) {
+  if (!proxyUrl.username && !proxyUrl.password) return void 0;
+  const creds = `${decodeURIComponent(proxyUrl.username)}:${decodeURIComponent(proxyUrl.password)}`;
+  return `Basic ${Buffer.from(creds).toString("base64")}`;
+}
+function makeResponse(status, rawHeaders, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get(name) {
+        const val = rawHeaders[name.toLowerCase()];
+        if (val === void 0) return null;
+        return Array.isArray(val) ? val.join(", ") : val;
+      }
+    },
+    async arrayBuffer() {
+      return body.buffer.slice(
+        body.byteOffset,
+        body.byteOffset + body.byteLength
+      );
+    },
+    async json() {
+      return JSON.parse(body.toString("utf8"));
+    }
+  };
+}
+function singleRequest(targetUrl, method, headers) {
+  return new Promise((resolve, reject) => {
+    const proxyUrl = resolveProxyUrl(targetUrl);
+    const isHttps = targetUrl.protocol === "https:";
+    const targetPort = Number(targetUrl.port) || (isHttps ? 443 : 80);
+    const handleIncoming = (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("error", reject);
+      res.on("end", () => {
+        resolve(
+          makeResponse(
+            res.statusCode ?? 0,
+            res.headers,
+            Buffer.concat(chunks)
+          )
+        );
+      });
+    };
+    if (!proxyUrl) {
+      const transport = isHttps ? import_node_https.default : import_node_http.default;
+      const req = transport.request(
+        targetUrl,
+        { method, headers },
+        handleIncoming
+      );
+      req.setTimeout(3e4, () => {
+        req.destroy(new Error(`Request timed out: ${targetUrl.href}`));
+      });
+      req.on("error", reject);
+      req.end();
+      return;
+    }
+    const proxyPort = Number(proxyUrl.port) || (proxyUrl.protocol === "https:" ? 443 : 80);
+    const proxyAuth = buildProxyAuthHeader(proxyUrl);
+    if (!isHttps) {
+      const proxyHeaders = {
+        ...headers,
+        Host: targetUrl.host
+      };
+      if (proxyAuth) {
+        proxyHeaders["Proxy-Authorization"] = proxyAuth;
+      }
+      const proxyTransport2 = proxyUrl.protocol === "https:" ? import_node_https.default : import_node_http.default;
+      const req = proxyTransport2.request(
+        {
+          hostname: proxyUrl.hostname,
+          port: proxyPort,
+          method,
+          path: targetUrl.href,
+          headers: proxyHeaders
+        },
+        handleIncoming
+      );
+      req.setTimeout(3e4, () => {
+        req.destroy(new Error(`Proxy request timed out: ${targetUrl.href}`));
+      });
+      req.on("error", reject);
+      req.end();
+      return;
+    }
+    const connectHeaders = {
+      Host: `${targetUrl.hostname}:${targetPort}`
+    };
+    if (proxyAuth) {
+      connectHeaders["Proxy-Authorization"] = proxyAuth;
+    }
+    const proxyTransport = proxyUrl.protocol === "https:" ? import_node_https.default : import_node_http.default;
+    const connectReq = proxyTransport.request({
+      hostname: proxyUrl.hostname,
+      port: proxyPort,
+      method: "CONNECT",
+      path: `${targetUrl.hostname}:${targetPort}`,
+      headers: connectHeaders
+    });
+    connectReq.setTimeout(3e4, () => {
+      connectReq.destroy(
+        new Error(`Proxy CONNECT timed out for ${targetUrl.host}`)
+      );
+    });
+    connectReq.on("error", reject);
+    connectReq.on("connect", (connectRes, socket) => {
+      if (connectRes.statusCode !== 200) {
+        socket.destroy();
+        reject(
+          new Error(
+            `Proxy CONNECT failed with HTTP ${connectRes.statusCode ?? 0} for ${targetUrl.host}`
+          )
+        );
+        return;
+      }
+      const tlsSocket = import_node_tls.default.connect({
+        socket,
+        servername: targetUrl.hostname
+      });
+      const req = import_node_https.default.request(
+        {
+          hostname: targetUrl.hostname,
+          port: targetPort,
+          path: `${targetUrl.pathname}${targetUrl.search}`,
+          method,
+          headers,
+          agent: false,
+          createConnection: () => tlsSocket
+        },
+        handleIncoming
+      );
+      req.setTimeout(3e4, () => {
+        req.destroy(new Error(`Request timed out: ${targetUrl.href}`));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    connectReq.end();
+  });
 }
 async function proxyFetch(url, init = {}) {
-  if (hasProxyEnv() && !isLoopbackUrl(url)) {
-    return (0, import_undici.fetch)(url, {
-      ...init,
-      dispatcher: getProxyAgent()
-    });
+  const method = (init.method ?? "GET").toUpperCase();
+  const redirectMode = init.redirect ?? "follow";
+  const maxRedirects = init.maxRedirects ?? 10;
+  let currentUrl = new URL(url);
+  let currentHeaders = { ...init.headers ?? {} };
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const res = await singleRequest(currentUrl, method, currentHeaders);
+    const isRedirect = res.status === 301 || res.status === 302 || res.status === 303 || res.status === 307 || res.status === 308;
+    if (!isRedirect || redirectMode === "manual") {
+      return res;
+    }
+    const location = res.headers.get("location");
+    if (!location) {
+      return res;
+    }
+    const nextUrl = new URL(location, currentUrl);
+    if (nextUrl.origin !== currentUrl.origin) {
+      delete currentHeaders.Authorization;
+      delete currentHeaders.authorization;
+    }
+    currentUrl = nextUrl;
   }
-  return (0, import_undici.fetch)(url, init);
+  throw new Error(`Exceeded maximum redirects (${maxRedirects}) for ${url}`);
 }
 
 // src/cli-manager/platform.ts
