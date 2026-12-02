@@ -41,8 +41,7 @@
     "docs"
   ],
   "scripts": {
-    "prepare": "tsup",
-    "build": "tsup",
+    "build": "tsup && node -e \"try{require('fs').chmodSync('dist/cli.js',0o755)}catch{}\"",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters",

@@ -76,13 +76,15 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
 
-    - name: Build image-optimizer-node Action runtime
+    - name: Install image-optimizer-node Action runtime
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
       run: |
-        if [ ! -f "${ACTION_PATH}/dist/cli.js" ]; then
-          cd "${ACTION_PATH}"
+        cd "${ACTION_PATH}"
+        if [ -f "dist/cli.js" ]; then
+          npm install --omit=dev --no-audit --no-fund --ignore-scripts
+        else
           npm install --no-audit --no-fund --ignore-scripts
           npm run build
         fi
