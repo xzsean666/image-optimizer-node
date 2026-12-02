@@ -1,0 +1,255 @@
+name: "Image Optimizer Node Action"
+description: "Download latest or pinned imgopt CLI release and incrementally optimize or check repository images without reprocessing."
+
+inputs:
+  cli-version:
+    description: "imgopt CLI release tag to download ('latest' or e.g. 'v0.1.2')"
+    required: false
+    default: "latest"
+  cli-repo:
+    description: "GitHub repository hosting imgopt CLI releases"
+    required: false
+    default: "xzsean666/Image-Optimizer-Cli"
+  force-download-cli:
+    description: "Bypass cache and force downloading the target imgopt CLI release"
+    required: false
+    default: "false"
+  config:
+    description: "Path to imgopt.config.json relative to working-directory"
+    required: false
+    default: "imgopt.config.json"
+  mode:
+    description: "Execution mode: 'optimize' or 'check'"
+    required: false
+    default: "optimize"
+  dry-run:
+    description: "Preview optimize run without modifying repository files"
+    required: false
+    default: "false"
+  fail-on-budget:
+    description: "Fail the step when any configured size or dimension budget is exceeded"
+    required: false
+    default: "false"
+  commit:
+    description: "Commit optimized images, manifest, and backups back to the current branch (only in optimize mode)"
+    required: false
+    default: "false"
+  commit-message:
+    description: "Git commit message used when commit is true"
+    required: false
+    default: "chore(images): optimize assets with imgopt-node [skip ci]"
+  working-directory:
+    description: "Directory containing the project and imgopt.config.json"
+    required: false
+    default: "."
+  node-version:
+    description: "Node.js version to setup if not already configured"
+    required: false
+    default: "22"
+  github-token:
+    description: "GitHub token used to resolve releases and push commits"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  cli-version-resolved:
+    description: "Resolved imgopt CLI version actually executed"
+    value: ${{ steps.run_tool.outputs.cli_version }}
+  optimized-count:
+    description: "Number of images newly optimized or reoptimized"
+    value: ${{ steps.run_tool.outputs.optimized_count }}
+  saved-bytes:
+    description: "Total bytes saved across scanned images"
+    value: ${{ steps.run_tool.outputs.saved_bytes }}
+  saved-percent:
+    description: "Percentage of bytes saved"
+    value: ${{ steps.run_tool.outputs.saved_percent }}
+  report-json:
+    description: "Path to machine-readable JSON report file"
+    value: ${{ steps.run_tool.outputs.report_json }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Build image-optimizer-node Action runtime
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        if [ ! -f "${ACTION_PATH}/dist/cli.js" ]; then
+          cd "${ACTION_PATH}"
+          npm install --no-audit --no-fund --ignore-scripts
+          npm run build
+        fi
+
+    - name: Resolve target imgopt CLI release tag
+      id: resolve_tag
+      shell: bash
+      env:
+        INPUT_CLI_VERSION: ${{ inputs.cli-version }}
+        INPUT_CLI_REPO: ${{ inputs.cli-repo }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        TAG=$(node -e '
+          const req = process.env.INPUT_CLI_VERSION || "latest";
+          const repo = process.env.INPUT_CLI_REPO || "xzsean666/Image-Optimizer-Cli";
+          async function main() {
+            if (req !== "latest") {
+              console.log(req.startsWith("v") ? req : "v" + req);
+              return;
+            }
+            const res = await fetch(`https://github.com/${repo}/releases/latest`, {
+              method: "HEAD",
+              redirect: "manual",
+              headers: { "User-Agent": "image-optimizer-node-action" },
+            });
+            const loc = res.headers.get("location") || "";
+            const m = loc.match(/\/releases\/tag\/([^/?#]+)/);
+            if (m && m[1]) {
+              console.log(m[1]);
+              return;
+            }
+            const headers = { "User-Agent": "image-optimizer-node-action", Accept: "application/vnd.github+json" };
+            if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+            const apiRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers });
+            if (!apiRes.ok) throw new Error(`Failed to resolve latest release: HTTP ${apiRes.status}`);
+            const data = await apiRes.json();
+            console.log(data.tag_name);
+          }
+          main().catch((err) => { console.error(err); process.exit(1); });
+        ')
+        echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+        echo "Resolved imgopt CLI target tag: ${TAG}"
+
+    - name: Restore cached imgopt CLI binary
+      if: ${{ inputs.force-download-cli != 'true' }}
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/imgopt-node/bin
+        key: imgopt-bin-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve_tag.outputs.tag }}
+
+    - name: Download / verify imgopt CLI binary
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        TARGET_TAG: ${{ steps.resolve_tag.outputs.tag }}
+        FORCE_DL: ${{ inputs.force-download-cli }}
+        CONFIG_PATH: ${{ inputs.config }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        IMGOPT_CACHE_DIR: ~/.cache/imgopt-node/bin
+      run: |
+        ARGS=(cli update --cli-version "${TARGET_TAG}")
+        if [ "${FORCE_DL}" = "true" ]; then
+          ARGS+=(--force)
+        fi
+        if [ -f "${CONFIG_PATH}" ]; then
+          ARGS+=(--config "${CONFIG_PATH}")
+        fi
+        node "${ACTION_PATH}/dist/cli.js" "${ARGS[@]}"
+
+    - name: Run imgopt-node (${{ inputs.mode }})
+      id: run_tool
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        MODE: ${{ inputs.mode }}
+        CONFIG_PATH: ${{ inputs.config }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        FAIL_ON_BUDGET: ${{ inputs.fail-on-budget }}
+        TARGET_TAG: ${{ steps.resolve_tag.outputs.tag }}
+        IMGOPT_CACHE_DIR: ~/.cache/imgopt-node/bin
+      run: |
+        REPORT_FILE="${RUNNER_TEMP}/imgopt-node-report.json"
+        if [ "${MODE}" = "check" ]; then
+          set +e
+          node "${ACTION_PATH}/dist/cli.js" check --config "${CONFIG_PATH}" --json > "${REPORT_FILE}"
+          STATUS=$?
+          set -e
+        else
+          ARGS=(optimize --config "${CONFIG_PATH}" --cli-version "${TARGET_TAG}" --json)
+          if [ "${DRY_RUN}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          if [ "${FAIL_ON_BUDGET}" = "true" ]; then
+            ARGS+=(--fail-on-budget)
+          fi
+          set +e
+          node "${ACTION_PATH}/dist/cli.js" "${ARGS[@]}" > "${REPORT_FILE}"
+          STATUS=$?
+          set -e
+        fi
+
+        node -e '
+          const fs = require("fs");
+          const reportPath = process.env.REPORT_FILE;
+          const mode = process.env.MODE;
+          const outFile = process.env.GITHUB_OUTPUT;
+          const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+          if (!fs.existsSync(reportPath)) process.exit(0);
+          const raw = fs.readFileSync(reportPath, "utf8").trim();
+          if (!raw) process.exit(0);
+          let data;
+          try {
+            data = JSON.parse(raw);
+          } catch {
+            process.exit(0);
+          }
+
+          if (mode === "check") {
+            fs.appendFileSync(outFile, `cli_version=${process.env.TARGET_TAG}\noptimized_count=0\nsaved_bytes=0\nsaved_percent=0\nreport_json=${reportPath}\n`);
+            const lines = [
+              "### Image Optimizer Check",
+              "",
+              `- **Status**: ${data.ok ? "PASS" : "FAIL"}`,
+              `- **Scanned**: ${data.totalScanned} | **Up-to-date**: ${data.upToDate} | **Pending**: ${data.pending.length} | **Budget violations**: ${data.budgetViolations.length}`,
+            ];
+            if (data.pending.length > 0) {
+              lines.push("", "| Pending File | Reason | Size (B) |", "|---|---|---|");
+              for (const p of data.pending) lines.push(`| \`${p.path}\` | ${p.reason} | ${p.bytes} |`);
+            }
+            fs.appendFileSync(summaryFile, lines.join("\n") + "\n");
+          } else {
+            const s = data.summary;
+            fs.appendFileSync(outFile, `cli_version=${s.cliVersion}\noptimized_count=${s.optimized + s.reoptimizedFromBackup}\nsaved_bytes=${s.savedBytes}\nsaved_percent=${s.savedPercent.toFixed(2)}\nreport_json=${reportPath}\n`);
+            const lines = [
+              `### Image Optimizer Summary (imgopt ${s.cliVersion})`,
+              "",
+              `- **Scanned**: ${s.totalScanned} | **Optimized**: ${s.optimized} | **Reoptimized from backup**: ${s.reoptimizedFromBackup} | **Skipped (cached)**: ${s.skippedCached}`,
+              `- **Total Size**: ${s.originalBytes} B -> ${s.optimizedBytes} B (**saved ${s.savedBytes} B / ${s.savedPercent.toFixed(2)}%**)`,
+            ];
+            const changed = (data.items || []).filter(i => i.status === "optimized" || i.status === "reoptimized-from-backup" || i.status === "failed");
+            if (changed.length > 0) {
+              lines.push("", "| File | Status | Original | Optimized | Saved | SSIM |", "|---|---|---|---|---|---|");
+              for (const item of changed) {
+                lines.push(`| \`${item.outputPath}\` | ${item.status} | ${item.originalBytes} B | ${item.optimizedBytes} B | ${item.savedPercent.toFixed(1)}% | ${item.qualityScore !== undefined ? item.qualityScore.toFixed(4) : "-"} |`);
+              }
+            }
+            fs.appendFileSync(summaryFile, lines.join("\n") + "\n");
+          }
+        ' REPORT_FILE="${REPORT_FILE}"
+
+        exit "${STATUS}"
+
+    - name: Commit and push optimized assets
+      if: ${{ inputs.mode == 'optimize' && inputs.commit == 'true' && inputs.dry-run != 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        COMMIT_MESSAGE: ${{ inputs.commit-message }}
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add -A
+        if ! git diff --cached --quiet; then
+          git commit -m "${COMMIT_MESSAGE}"
+          git push
+        else
+          echo "No changes to commit."
+        fi

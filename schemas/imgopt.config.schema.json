@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/xzsean666/image-optimizer-node/main/schemas/imgopt.config.schema.json",
+  "title": "image-optimizer-node Configuration",
+  "description": "Configuration file for imgopt-node (image-optimizer-node).",
+  "type": "object",
+  "required": ["targets"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "default": 1
+    },
+    "cli": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "type": "string",
+          "default": "xzsean666/Image-Optimizer-Cli",
+          "description": "GitHub owner/repo hosting imgopt releases."
+        },
+        "version": {
+          "type": "string",
+          "default": "latest",
+          "description": "Target imgopt release tag (e.g. 'latest' or 'v0.1.2')."
+        },
+        "autoDownload": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically download imgopt CLI if missing locally."
+        },
+        "autoUpdate": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically check and update to newer CLI release on run when version is 'latest'."
+        },
+        "cacheDir": {
+          "type": "string",
+          "description": "Custom directory to cache downloaded imgopt binaries."
+        },
+        "binPath": {
+          "type": "string",
+          "description": "Explicit local path to an imgopt binary."
+        },
+        "downloadBaseUrl": {
+          "type": "string",
+          "description": "Optional custom mirror base URL for downloading release assets."
+        }
+      }
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Asset directories to scan and optimize.",
+      "items": {
+        "type": "object",
+        "required": ["dir"],
+        "additionalProperties": false,
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "Directory path relative to project root."
+          },
+          "include": {
+            "type": "array",
+            "items": { "type": "string" },
+            "default": ["**/*.{png,jpg,jpeg,webp,avif,gif}"]
+          },
+          "exclude": {
+            "type": "array",
+            "items": { "type": "string" },
+            "default": ["**/favicon*.*", "**/apple-touch-icon*.*"]
+          }
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether to preserve unoptimized original images before optimization."
+        },
+        "dir": {
+          "type": "string",
+          "default": ".imgopt/originals",
+          "description": "Directory where original image backups are stored."
+        },
+        "strategy": {
+          "type": "string",
+          "enum": ["preserve-first", "keep-initial"],
+          "default": "preserve-first",
+          "description": "Backup update behavior when an asset is modified."
+        }
+      }
+    },
+    "manifest": {
+      "type": "string",
+      "default": ".imgopt/manifest.json",
+      "description": "Path to incremental deduplication manifest JSON."
+    },
+    "optimization": {
+      "$ref": "#/$defs/optimizationOptions"
+    },
+    "rules": {
+      "type": "array",
+      "description": "Per-glob optimization overrides.",
+      "items": {
+        "type": "object",
+        "required": ["match", "optimization"],
+        "additionalProperties": false,
+        "properties": {
+          "match": {
+            "oneOf": [
+              { "type": "string" },
+              { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+            ]
+          },
+          "optimization": {
+            "$ref": "#/$defs/optimizationOptions"
+          }
+        }
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxFileSizeKb": {
+          "type": "number",
+          "minimum": 1
+        },
+        "maxWidth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxHeight": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "$defs": {
+    "optimizationOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "type": "string",
+          "enum": ["balanced", "maximum", "aggressive"],
+          "default": "balanced"
+        },
+        "quality": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.95,
+          "description": "Target perceptual SSIM score (0.0 to 1.0)."
+        },
+        "effort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "default": 5
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "preserve",
+            "webp",
+            "avif",
+            "auto",
+            "jpeg",
+            "png",
+            "gif",
+            "force-webp",
+            "force-avif"
+          ],
+          "default": "preserve"
+        },
+        "preserveMetadata": {
+          "type": "boolean",
+          "default": false
+        },
+        "preserveIcc": {
+          "type": "boolean",
+          "default": false
+        },
+        "convertToSrgb": {
+          "type": "boolean",
+          "default": true
+        },
+        "resize": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxWidth": { "type": "integer", "minimum": 1 },
+            "maxHeight": { "type": "integer", "minimum": 1 },
+            "mode": {
+              "type": "string",
+              "enum": ["scale-down", "contain", "cover", "exact"],
+              "default": "scale-down"
+            }
+          }
+        },
+        "concurrency": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1024
+        },
+        "minSavingsPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 1
+        },
+        "removeSourceOnFormatChange": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    }
+  }
+}

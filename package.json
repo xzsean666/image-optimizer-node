@@ -1,0 +1,84 @@
+{
+  "name": "image-optimizer-node",
+  "version": "0.1.0",
+  "description": "Production-grade Node.js CLI, SDK, and GitHub Action wrapper around imgopt (Image-Optimizer-Cli) with auto-init config, idempotent dual-hash deduplication, and original image backup/restore.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xzsean666/image-optimizer-node.git"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "packageManager": "pnpm@12.15.0",
+  "bin": {
+    "imgopt-node": "./dist/cli.js",
+    "image-optimizer-node": "./dist/cli.js"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./schema": "./schemas/imgopt.config.schema.json"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "templates",
+    "action.yml",
+    "README.md",
+    "docs"
+  ],
+  "scripts": {
+    "prepare": "tsup",
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters",
+    "test": "vitest run",
+    "test:unit": "vitest run test/unit",
+    "test:e2e": "vitest run test/e2e",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "image-optimizer",
+    "imgopt",
+    "webp",
+    "avif",
+    "png",
+    "jpeg",
+    "gif",
+    "oxipng",
+    "ssim",
+    "cli",
+    "github-action",
+    "incremental"
+  ],
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "commander": "^13.1.0",
+    "picocolors": "^1.1.1",
+    "picomatch": "^4.0.2",
+    "tar": "^7.4.3",
+    "undici": "^8.14.0"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^22.15.0",
+    "@types/picomatch": "^4.0.0",
+    "tsup": "^8.5.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

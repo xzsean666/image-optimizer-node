@@ -1,0 +1,64 @@
+name: Optimize Images
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "imgopt.config.json"
+      - "src/assets/**"
+      - "public/**"
+      - "assets/**"
+      - "static/**"
+      - "images/**"
+      - "docs/**/images/**"
+  pull_request:
+    paths:
+      - "imgopt.config.json"
+      - "src/assets/**"
+      - "public/**"
+      - "assets/**"
+      - "static/**"
+      - "images/**"
+  workflow_dispatch:
+    inputs:
+      cli_version:
+        description: "imgopt CLI version to download ('latest' or tag e.g. 'v0.1.2')"
+        type: string
+        default: "latest"
+      force_download_cli:
+        description: "Force re-downloading imgopt CLI ignoring cache"
+        type: boolean
+        default: false
+      mode:
+        description: "Mode: optimize or check"
+        type: choice
+        options:
+          - optimize
+          - check
+        default: optimize
+      commit:
+        description: "Commit optimized assets back to branch"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: optimize-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run image-optimizer-node
+        uses: xzsean666/image-optimizer-node@main
+        with:
+          cli-version: ${{ inputs.cli_version || 'latest' }}
+          force-download-cli: ${{ inputs.force_download_cli || 'false' }}
+          mode: ${{ github.event_name == 'pull_request' && 'check' || (inputs.mode || 'optimize') }}
+          commit: ${{ github.event_name == 'pull_request' && 'false' || (inputs.commit != '' && inputs.commit || 'true') }}
