@@ -86,6 +86,29 @@ jobs:
           pnpm build
           pnpm test
 
+      - name: Verify npm authentication
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "Error: secrets.NPM_TOKEN is not configured in repository settings." >&2
+            exit 1
+          fi
+          npm whoami
+
+      - name: Pack and publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DIST_TAG: ${{ inputs.dist_tag || 'latest' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          npm pack
+          if [ "${DRY_RUN}" = "true" ]; then
+            npm publish --access public --tag "${DIST_TAG}" --dry-run
+          else
+            npm publish --access public --tag "${DIST_TAG}"
+          fi
+
       - name: Commit version bump and push tag (workflow_dispatch only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run != true }}
         shell: bash
@@ -108,29 +131,6 @@ jobs:
           if ! git rev-parse "${TARGET_TAG}" >/dev/null 2>&1; then
             git tag "${TARGET_TAG}"
             git push origin "${TARGET_TAG}"
-          fi
-
-      - name: Verify npm authentication
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "${NODE_AUTH_TOKEN}" ]; then
-            echo "Error: secrets.NPM_TOKEN is not configured in repository settings." >&2
-            exit 1
-          fi
-          npm whoami
-
-      - name: Pack and publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          DIST_TAG: ${{ inputs.dist_tag || 'latest' }}
-          DRY_RUN: ${{ inputs.dry_run || 'false' }}
-        run: |
-          npm pack
-          if [ "${DRY_RUN}" = "true" ]; then
-            npm publish --access public --tag "${DIST_TAG}" --dry-run
-          else
-            npm publish --access public --tag "${DIST_TAG}"
           fi
 
       - name: Create GitHub Release
